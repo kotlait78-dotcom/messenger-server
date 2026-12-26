@@ -170,6 +170,7 @@ wss.on('connection', (ws) => {
     if (msg.type === 'register') {
       userId = msg.user;
       clients.set(userId, ws);
+      console.log('online:', userId);
       return;
     }
     if (msg.type && msg.type.startsWith('call_')) {
@@ -179,8 +180,20 @@ wss.on('connection', (ws) => {
       }
       return;
     }
+    if (msg.type === 'chat_message') {
+      const target = clients.get(msg.to);
+      if (target && target.readyState === 1) {
+        target.send(JSON.stringify({ type: 'chat_message', from: userId, to: msg.to, text: msg.text }));
+      }
+      return;
+    }
   });
-  ws.on('close', () => { if (userId) clients.delete(userId); });
+  ws.on('close', () => {
+    if (userId) {
+      clients.delete(userId);
+      console.log('offline:', userId);
+    }
+  });
 });
 
 initDb().then(() => {
