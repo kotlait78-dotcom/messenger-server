@@ -76,7 +76,25 @@ const server = http.createServer(async (req, res) => {
       if (r.rows[0].password !== password) return json(res, 400, { error: 'Неверный пароль' });
       return json(res, 200, { ok: true, username });
     }
-
+    // поиск пользователей по нику
+    if (path === '/search' && req.method === 'GET') {
+      const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+      if (!q) return json(res, 200, []);
+      const r = await pool.query(
+        `SELECT username, display_name, color, avatar
+         FROM users
+         WHERE LOWER(username) LIKE $1 OR LOWER(display_name) LIKE $1
+         ORDER BY username
+         LIMIT 20`,
+        ['%' + q + '%']
+      );
+      return json(res, 200, r.rows.map(u => ({
+        username: u.username,
+        displayName: u.display_name,
+        color: u.color,
+        avatar: u.avatar
+      })));
+    }
     // список пользователей
     if (path === '/users' && req.method === 'GET') {
       const r = await pool.query('SELECT username, display_name, color, avatar FROM users ORDER BY username');
