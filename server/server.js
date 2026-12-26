@@ -10,7 +10,6 @@ const pool = new Pool({
   ssl: DATABASE_URL && DATABASE_URL.includes('render.com') ? { rejectUnauthorized: false } : false
 });
 
-// ===== СОЗДАНИЕ ТАБЛИЦ =====
 async function initDb() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS users (
@@ -33,7 +32,6 @@ async function initDb() {
   console.log('DB ready');
 }
 
-// ===== HTTP-СЕРВЕР (REST API) =====
 const server = http.createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -44,14 +42,12 @@ const server = http.createServer(async (req, res) => {
   const path = url.pathname;
 
   try {
-    // health check
     if (path === '/' && req.method === 'GET') {
       res.writeHead(200, { 'Content-Type': 'text/plain' });
       res.end('Signal + API server is running');
       return;
     }
 
-    // регистрация
     if (path === '/register' && req.method === 'POST') {
       const body = await readJson(req);
       const { username, password } = body;
@@ -67,7 +63,6 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { ok: true, username });
     }
 
-    // вход
     if (path === '/login' && req.method === 'POST') {
       const body = await readJson(req);
       const { username, password } = body;
@@ -76,7 +71,17 @@ const server = http.createServer(async (req, res) => {
       if (r.rows[0].password !== password) return json(res, 400, { error: 'Неверный пароль' });
       return json(res, 200, { ok: true, username });
     }
-    // поиск пользователей по нику
+
+    if (path === '/users' && req.method === 'GET') {
+      const r = await pool.query('SELECT username, display_name, color, avatar FROM users ORDER BY username');
+      return json(res, 200, r.rows.map(u => ({
+        username: u.username,
+        displayName: u.display_name,
+        color: u.color,
+        avatar: u.avatar
+      })));
+    }
+
     if (path === '/search' && req.method === 'GET') {
       const q = (url.searchParams.get('q') || '').trim().toLowerCase();
       if (!q) return json(res, 200, []);
@@ -95,18 +100,7 @@ const server = http.createServer(async (req, res) => {
         avatar: u.avatar
       })));
     }
-    // список пользователей
-    if (path === '/users' && req.method === 'GET') {
-      const r = await pool.query('SELECT username, display_name, color, avatar FROM users ORDER BY username');
-      return json(res, 200, r.rows.map(u => ({
-        username: u.username,
-        displayName: u.display_name,
-        color: u.color,
-        avatar: u.avatar
-      })));
-    }
 
-    // обновить профиль (имя/цвет/аватар)
     if (path === '/profile' && req.method === 'POST') {
       const body = await readJson(req);
       const { username, displayName, color, avatar } = body;
@@ -117,7 +111,6 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { ok: true });
     }
 
-    // получить сообщения между двумя пользователями
     if (path === '/messages' && req.method === 'GET') {
       const a = url.searchParams.get('a');
       const b = url.searchParams.get('b');
@@ -135,7 +128,6 @@ const server = http.createServer(async (req, res) => {
       })));
     }
 
-    // отправить сообщение
     if (path === '/messages' && req.method === 'POST') {
       const body = await readJson(req);
       const { from, to, text } = body;
@@ -167,7 +159,6 @@ function json(res, code, obj) {
   res.end(JSON.stringify(obj));
 }
 
-// ===== WEBSOCKET (звонки) =====
 const wss = new WebSocketServer({ server });
 const clients = new Map();
 
@@ -192,12 +183,6 @@ wss.on('connection', (ws) => {
   ws.on('close', () => { if (userId) clients.delete(userId); });
 });
 
-// ===== СТАРТ =====
 initDb().then(() => {
-  server.listen(PORT, () => {
-    console.log('Server on port ' + PORT);
-  });
-}).catch(e => {
-  console.error('DB init failed:', e);
-  process.exit(1);
-});
+  server.listen(PORT, () => console.log('Server on port ' + PORT));
+}).catch(e => { console.error('DB init failed:', e); process.exit(1); });
