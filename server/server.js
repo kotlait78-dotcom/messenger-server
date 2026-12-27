@@ -10,6 +10,10 @@ const pool = new Pool({
   ssl: DATABASE_URL && DATABASE_URL.includes('render.com') ? { rejectUnauthorized: false } : false
 });
 
+// онлайн-клиенты (userId -> ws), объявлены ДО http-сервера,
+// чтобы /register мог рассылать new_user
+const clients = new Map();
+
 async function initDb() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS users (
@@ -60,6 +64,11 @@ const server = http.createServer(async (req, res) => {
         'INSERT INTO users (username, password, display_name, color) VALUES ($1,$2,$3,$4)',
         [username, password, username, color]
       );
+
+      // рассылаем всем онлайн-пользователям, что появился новый аккаунт
+      const payload = JSON.stringify({ type: 'new_user', user: username });
+      clients.forEach(ws => { if (ws.readyState === 1) ws.send(payload); });
+
       return json(res, 200, { ok: true, username });
     }
 
@@ -160,19 +169,21 @@ function json(res, code, obj) {
 }
 
 const wss = new WebSocketServer({ server });
-const clients = new Map();
 
 wss.on('connection', (ws) => {
   let userId = null;
+
   ws.on('message', (raw) => {
     let msg;
     try { msg = JSON.parse(raw.toString()); } catch { return; }
+
     if (msg.type === 'register') {
       userId = msg.user;
       clients.set(userId, ws);
       console.log('online:', userId);
       return;
     }
+
     if (msg.type && msg.type.startsWith('call_')) {
       const target = clients.get(msg.to);
       if (target && target.readyState === 1) {
@@ -180,6 +191,7 @@ wss.on('connection', (ws) => {
       }
       return;
     }
+
     if (msg.type === 'chat_message') {
       const target = clients.get(msg.to);
       if (target && target.readyState === 1) {
@@ -188,6 +200,7 @@ wss.on('connection', (ws) => {
       return;
     }
   });
+
   ws.on('close', () => {
     if (userId) {
       clients.delete(userId);
